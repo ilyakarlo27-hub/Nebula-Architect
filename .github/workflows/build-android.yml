@@ -33,13 +33,35 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Configure AdMob App ID & Landscape Fullscreen
+      - name: Configure SDK 35, AdMob App ID & Landscape Fullscreen
         env:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
         run: |
           python3 - << 'PY'
           from pathlib import Path
-          import os
+          import os, re
+
+          # 1. Update compileSdk & targetSdk to 35
+          vf = Path("android/variables.gradle")
+          if vf.exists():
+              vtxt = vf.read_text(encoding="utf-8")
+              vtxt = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 35", vtxt)
+              vtxt = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 35", vtxt)
+              vf.write_text(vtxt, encoding="utf-8")
+
+          # 2. Upgrade Android Gradle Plugin to 8.5.2 (supports SDK 35)
+          rbg = Path("android/build.gradle")
+          rtxt = rbg.read_text(encoding="utf-8")
+          rtxt = re.sub(r"com\.android\.tools\.build:gradle:[0-9.]+", "com.android.tools.build:gradle:8.5.2", rtxt)
+          rbg.write_text(rtxt, encoding="utf-8")
+
+          # 3. Upgrade Gradle Wrapper to 8.7 (required for AGP 8.5.2)
+          gw = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          gtxt = gw.read_text(encoding="utf-8")
+          gtxt = re.sub(r"gradle-[0-9.]+-(all|bin)\.zip", "gradle-8.7-all.zip", gtxt)
+          gw.write_text(gtxt, encoding="utf-8")
+
+          # 4. AdMob App ID & Landscape Fullscreen
           mf = Path("android/app/src/main/AndroidManifest.xml")
           txt = mf.read_text(encoding="utf-8")
           if "com.google.android.gms.ads.APPLICATION_ID" not in txt:
@@ -49,6 +71,7 @@ jobs:
               txt = txt.replace("<activity", '<activity android:screenOrientation="sensorLandscape"', 1)
           mf.write_text(txt, encoding="utf-8")
 
+          # 5. Google Play Billing dependency
           bg = Path("android/app/build.gradle")
           btxt = bg.read_text(encoding="utf-8")
           if "com.android.billingclient:billing" not in btxt:
@@ -96,4 +119,3 @@ jobs:
         with:
           name: NebulaArchitect-Release-AAB
           path: android/app/build/outputs/bundle/release/app-release.aab
-          
