@@ -1,0 +1,97 @@
+name: Build Nebula Architect Android (APK & AAB)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Add & Sync Capacitor Android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure AdMob App ID & Landscape Fullscreen
+        env:
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import os
+          mf = Path("android/app/src/main/AndroidManifest.xml")
+          txt = mf.read_text(encoding="utf-8")
+          if "com.google.android.gms.ads.APPLICATION_ID" not in txt:
+              meta = f'        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="{os.environ["ADMOB_APP_ID"]}"/>\n    </application>'
+              txt = txt.replace("</application>", meta, 1)
+          if "android:screenOrientation" not in txt:
+              txt = txt.replace("<activity", '<activity android:screenOrientation="sensorLandscape"', 1)
+          mf.write_text(txt, encoding="utf-8")
+
+          bg = Path("android/app/build.gradle")
+          btxt = bg.read_text(encoding="utf-8")
+          if "com.android.billingclient:billing" not in btxt:
+              btxt = btxt.replace("dependencies {", "dependencies {\n    implementation 'com.android.billingclient:billing:6.2.1'", 1)
+          bg.write_text(btxt, encoding="utf-8")
+          PY
+
+      - name: Build Debug APK (for direct phone testing)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Build Release AAB (for Google Play)
+        run: |
+          cd android
+          ./gradlew bundleRelease
+
+      - name: Sign Release AAB (if keystore secrets are provided)
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            android/app/build/outputs/bundle/release/app-release.aab \
+            "$KEY_ALIAS"
+          rm -f release.jks
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NebulaArchitect-Debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload AAB Artifact (Google Play)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NebulaArchitect-Release-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
