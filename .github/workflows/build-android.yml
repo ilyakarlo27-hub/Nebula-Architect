@@ -33,7 +33,7 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Configure SDK 35, AdMob App ID & Landscape Fullscreen
+      - name: Configure SDK 35, minSdk 23, AdMob App ID & Landscape Fullscreen
         env:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
         run: |
@@ -41,10 +41,11 @@ jobs:
           from pathlib import Path
           import os, re
 
-          # 1. Update compileSdk & targetSdk to 35
+          # 1. Update minSdk to 23, compileSdk & targetSdk to 35
           vf = Path("android/variables.gradle")
           if vf.exists():
               vtxt = vf.read_text(encoding="utf-8")
+              vtxt = re.sub(r"minSdkVersion\s*=\s*\d+", "minSdkVersion = 23", vtxt)
               vtxt = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 35", vtxt)
               vtxt = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 35", vtxt)
               vf.write_text(vtxt, encoding="utf-8")
@@ -119,3 +120,4 @@ jobs:
         with:
           name: NebulaArchitect-Release-AAB
           path: android/app/build/outputs/bundle/release/app-release.aab
+          
